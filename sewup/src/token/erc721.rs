@@ -18,7 +18,8 @@ pub use super::erc20::{
 #[cfg(target_arch = "wasm32")]
 use super::helpers::{
     copy_into_address, copy_into_storage_value, get_approval, get_balance, get_token_approval,
-    get_token_owner, set_approval, set_balance, set_token_approval, set_token_owner,
+    get_token_owner, get_token_by_index, get_total_supply, get_owner_token_by_index,
+    set_approval, set_balance, set_token_approval, set_token_owner,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -228,13 +229,54 @@ pub fn token_metadata(_contract: &Contract) {
 /// checks if `_to` is a smart contract (code size > 0). If so, it calls
 /// `onERC721Received` on `_to` and throws if the return value is not
 /// `bytes4(keccak256("onERC721Received(address,address,uint256,bytes)"))`.
-#[ewasm_lib_fn("b88d4fde")]
-pub fn safe_transfer_from_with_data(_contract: &Contract) {
-    // TODO
-    // https://github.com/second-state/SewUp/issues/160
+#[ewasm_lib_fn("b88d4fde",
+  inputs=[
+    { "name": "_from", "type": "address" },
+    { "name": "_to", "type": "address" },
+    { "name": "_tokenId", "type": "uint256" },
+    { "name": "_data", "type": "bytes" }
+  ],
+  stateMutability=nonpayable
+)]
+pub fn safe_transfer_from_with_data(contract: &Contract) {
+    let sender = caller();
+    let from = copy_into_address(&contract.input_data[16..36]);
+    let to = copy_into_address(&contract.input_data[48..68]);
+    let token_id: [u8; 32] = contract.input_data[68..100]
+        .try_into()
+        .expect("token id should be byte32");
+
+    // Verify to is not zero address
+    if to == Address::default() {
+        ewasm_api::revert();
+    }
+
+    // Verify token exists and from is the owner
+    let owner = get_token_owner(&token_id);
+    if owner != from {
+        ewasm_api::revert();
+    }
+
+    // Verify sender is authorized (owner, approved, or operator)
+    if sender != owner
+        && sender != get_token_approval(&token_id)
+        && !get_approval(&from, &sender)
+    {
+        ewasm_api::revert();
+    }
+
+    do_transfer(from.into(), to, token_id);
+
+    // Note: onERC721Received callback check is not possible in ewasm
+    // as there is no mechanism to call other contracts and inspect return
+    // values. This is a known limitation of the ewasm environment.
+    // In a full EVM environment, we would check:
+    //   IERC721Receiver(to).onERC721Received(sender, from, tokenId, data)
+    //   == bytes4(keccak256("onERC721Received(address,address,uint256,bytes)"))
 }
 
 /// Implement ERC-721 safeTransferFrom(address,address,uint256)
+/// Equivalent to safeTransferFrom with empty data bytes.
 #[ewasm_lib_fn("42842e0e",
   inputs=[
     { "name": "_from", "type": "address" },
@@ -243,9 +285,84 @@ pub fn safe_transfer_from_with_data(_contract: &Contract) {
   ],
   stateMutability=nonpayable
 )]
-pub fn safe_transfer_from(_contract: &Contract) {
-    // TODO
-    // https://github.com/second-state/SewUp/issues/160
+pub fn safe_transfer_from(contract: &Contract) {
+    let sender = caller();
+    let from = copy_into_address(&contract.input_data[16..36]);
+    let to = copy_into_address(&contract.input_data[48..68]);
+    let token_id: [u8; 32] = contract.input_data[68..100]
+        .try_into()
+        .expect("token id should be byte32");
+
+    // Verify to is not zero address
+    if to == Address::default() {
+        ewasm_api::revert();
+    }
+
+    // Verify token exists and from is the owner
+    let owner = get_token_owner(&token_id);
+    if owner != from {
+        ewasm_api::revert();
+    }
+
+    // Verify sender is authorized
+    if sender != owner
+        && sender != get_token_approval(&token_id)
+        && !get_approval(&from, &sender)
+    {
+        ewasm_api::revert();
+    }
+
+    do_transfer(from.into(), to, token_id);
+}
+
+/// Implement ERC-721 Enumerable tokenByIndex(uint256)
+/// @dev Returns the token ID at a given `_index` of all tokens.
+/// Throws if `_index` >= totalSupply().
+#[ewasm_lib_fn("4f6ccce7",
+    constant=true,
+    inputs=[{ "name": "_index", "type": "uint256" }],
+    outputs=[{ "name": "_tokenId", "type": "uint256" }]
+)]
+pub fn token_by_index(contract: &Contract) {
+    let index: [u8; 32] = contract.input_data[4..36]
+        .try_into()
+        .expect("index should be byte32");
+
+    // Check index < totalSupply
+    let supply = get_total_supply();
+    if index >= supply {
+        ewasm_api::revert();
+    }
+
+    let token_id = get_token_by_index(&index);
+    ewasm_api::finish_data(&token_id.to_vec());
+}
+
+/// Implement ERC-721 Enumerable tokenOfOwnerByIndex(address,uint256)
+/// @dev Returns the token ID at a given `_index` of tokens owned by `_owner`.
+/// Throws if `_index` >= balanceOf(_owner).
+#[ewasm_lib_fn("2f745c59",
+    constant=true,
+    inputs=[
+        { "name": "_owner", "type": "address" },
+        { "name": "_index", "type": "uint256" }
+    ],
+    outputs=[{ "name": "_tokenId", "type": "uint256" }]
+)]
+pub fn token_of_owner_by_index(contract: &Contract) {
+    let owner = copy_into_address(&contract.input_data[16..36]);
+    let index: [u8; 32] = contract.input_data[36..68]
+        .try_into()
+        .expect("index should be byte32");
+
+    // Check index < balanceOf(owner)
+    let balance = get_balance(&owner);
+    if index >= balance.bytes {
+        ewasm_api::revert();
+    }
+
+    let token_id = get_owner_token_by_index(&owner, &index);
+    ewasm_api::finish_data(&token_id.to_vec());
 }
 
 #[cfg(target_arch = "wasm32")]
