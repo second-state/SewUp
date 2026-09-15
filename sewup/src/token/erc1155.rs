@@ -58,7 +58,12 @@ pub fn balance_of(contract: &Contract) {
     outputs=[{ "internalType": "uint256[]", "name": "", "type": "uint256[]" }]
 )]
 pub fn balance_of_batch(contract: &Contract) {
-    // TODO: handle the offset bigger than usize
+    // Check if offset exceeds usize::MAX
+    if contract.input_data[4..32].iter().any(|&b| b != 0)
+        || contract.input_data[36..64].iter().any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     let mut buf: [u8; 4] = contract.input_data[32..36].try_into().unwrap();
     let addr_offset = usize::from_be_bytes(buf) + 4;
     buf = contract.input_data[64..68].try_into().unwrap();
@@ -67,10 +72,21 @@ pub fn balance_of_batch(contract: &Contract) {
     let mut address_list = Vec::<Address>::new();
     let mut i = 0;
 
+    // Check if address array length exceeds usize::MAX or out of bounds
+    if contract.input_data[addr_offset..addr_offset + 28]
+        .iter()
+        .any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     buf = contract.input_data[addr_offset + 28..addr_offset + 32]
         .try_into()
         .unwrap();
-    while i < usize::from_be_bytes(buf) {
+    let addr_length = usize::from_be_bytes(buf);
+    if contract.input_data.len() < addr_offset + 32 + addr_length * 32 {
+        ewasm_api::revert();
+    }
+    while i < addr_length {
         let byte20: [u8; 20] = contract.input_data
             [addr_offset + 44 + i * 32..addr_offset + 64 + i * 32]
             .try_into()
@@ -82,10 +98,21 @@ pub fn balance_of_batch(contract: &Contract) {
 
     let mut token_balance_list = Vec::<[u8; 32]>::new();
     i = 0;
+    // Check if token array length exceeds usize::MAX or out of bounds
+    if contract.input_data[token_offset..token_offset + 28]
+        .iter()
+        .any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     buf = contract.input_data[token_offset + 28..token_offset + 32]
         .try_into()
         .unwrap();
-    while i < usize::from_be_bytes(buf) {
+    let token_length = usize::from_be_bytes(buf);
+    if contract.input_data.len() < token_offset + 32 + token_length * 32 {
+        ewasm_api::revert();
+    }
+    while i < token_length {
         let bytes32: [u8; 32] = contract.input_data
             [token_offset + 32 + i * 32..token_offset + 64 + i * 32]
             .try_into()
@@ -191,17 +218,32 @@ pub fn safe_batch_transfer_from(contract: &Contract) {
         ewasm_api::revert();
     }
 
-    // TODO: handle the offset bigger than usize
+    // Check if offset exceeds usize::MAX
+    if contract.input_data[68..96].iter().any(|&b| b != 0)
+        || contract.input_data[100..128].iter().any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     let mut buf: [u8; 4] = contract.input_data[96..100].try_into().unwrap();
     let token_offset = usize::from_be_bytes(buf) + 4;
 
     buf = contract.input_data[128..132].try_into().unwrap();
     let value_offset = usize::from_be_bytes(buf) + 4;
 
+    // Check if token array length exceeds usize::MAX or out of bounds
+    if contract.input_data[token_offset..token_offset + 28]
+        .iter()
+        .any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     buf = contract.input_data[token_offset + 28..token_offset + 32]
         .try_into()
         .unwrap();
     let token_length = usize::from_be_bytes(buf);
+    if contract.input_data.len() < token_offset + 32 + token_length * 32 {
+        ewasm_api::revert();
+    }
     let mut token_list = Vec::<[u8; 32]>::new();
     let mut i = 0;
 
@@ -215,10 +257,21 @@ pub fn safe_batch_transfer_from(contract: &Contract) {
     }
 
     i = 0;
+    // Check if value array length exceeds usize::MAX or out of bounds
+    if contract.input_data[value_offset..value_offset + 28]
+        .iter()
+        .any(|&b| b != 0)
+    {
+        ewasm_api::revert();
+    }
     buf = contract.input_data[value_offset + 28..value_offset + 32]
         .try_into()
         .unwrap();
-    while i < usize::from_be_bytes(buf) {
+    let value_length = usize::from_be_bytes(buf);
+    if contract.input_data.len() < value_offset + 32 + value_length * 32 {
+        ewasm_api::revert();
+    }
+    while i < value_length {
         let value = {
             let value_data: [u8; 32] = contract.input_data
                 [value_offset + 32 + i * 32..value_offset + 64 + i * 32]
