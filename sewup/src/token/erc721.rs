@@ -241,11 +241,31 @@ pub fn safe_transfer_from_with_data(_contract: &Contract) {
     { "name": "_to", "type": "address" },
     { "name": "_tokenId", "type": "uint256" }
   ],
-  stateMutability=nonpayable
-)]
-pub fn safe_transfer_from(_contract: &Contract) {
-    // TODO
-    // https://github.com/second-state/SewUp/issues/160
+  stateMutability=nonpayable)]
+pub fn safe_transfer_from(contract: &Contract) {
+    let sender = caller();
+    let owner = copy_into_address(&contract.input_data[16..36]);
+    let to = copy_into_address(&contract.input_data[48..68]);
+    let token_id: [u8; 32] = contract.input_data[68..100]
+        .try_into()
+        .expect("token id should be byte32");
+
+    // Revert if transfer to the zero address
+    if to == Address::default() {
+        ewasm_api::revert();
+    }
+
+    // Check sender authorization (owner, approved operator, or token approved)
+    if sender != owner && sender != get_token_approval(&token_id) && !get_approval(&owner, &sender) {
+        ewasm_api::revert();
+    }
+
+    // Verify token ownership
+    if get_token_owner(&token_id) != owner {
+        ewasm_api::revert();
+    }
+
+    do_transfer(owner.into(), to, token_id);
 }
 
 #[cfg(target_arch = "wasm32")]
