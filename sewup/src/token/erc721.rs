@@ -17,8 +17,17 @@ pub use super::erc20::{
 
 #[cfg(target_arch = "wasm32")]
 use super::helpers::{
-    copy_into_address, copy_into_storage_value, get_approval, get_balance, get_token_approval,
-    get_token_owner, set_approval, set_balance, set_token_approval, set_token_owner,
+    copy_into_address,
+    copy_into_storage_value,
+    get_approval,
+    get_balance,
+    get_token_approval,
+    get_token_owner,
+    get_token_of_owner_by_index,
+    set_approval,
+    set_balance,
+    set_token_approval,
+    set_token_owner,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -166,6 +175,25 @@ pub fn get_approved(contract: &Contract) {
     ewasm_api::finish_data(&Raw::from(spender).as_bytes().to_vec());
 }
 
+/// Implement ERC-721 tokenOfOwnerByIndex(address,uint256)
+#[ewasm_lib_fn("00000000",
+    constant=true,
+    inputs=[
+        { "name": "_owner", "type": "address" },
+        { "name": "_index", "type": "uint256" }
+    ],
+    outputs=[{ "name": "_tokenId", "type": "uint256" }],
+    stateMutability=view
+)]
+pub fn token_of_owner_by_index(contract: &Contract) {
+    let owner = copy_into_address(&contract.input_data[16..36]);
+    let index: [u8; 32] = contract.input_data[36..68]
+        .try_into()
+        .expect("index should be byte32");
+    let token_id = get_token_of_owner_by_index(&owner, &index);
+    ewasm_api::finish_data(&Raw::from(token_id).as_bytes().to_vec());
+}
+
 /// Implement ERC-721 setApprovalForAll(address,bool)
 #[ewasm_lib_fn("a22cb465",
     inputs=[
@@ -245,32 +273,4 @@ pub fn safe_transfer_from_with_data(_contract: &Contract) {
 )]
 pub fn safe_transfer_from(_contract: &Contract) {
     // TODO
-    // https://github.com/second-state/SewUp/issues/160
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn mint(addr: &str, tokens: Vec<&str>) {
-    let address = Address::from_str(addr).expect("address invalid");
-
-    let topic: [u8; 32] =
-        decode("ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
-            .unwrap()
-            .try_into()
-            .unwrap();
-    for token in tokens.iter() {
-        let token_id: [u8; 32] = decode(token)
-            .expect("token id should be hex format")
-            .try_into()
-            .expect("token id should be byte32");
-        set_token_owner(&token_id, &address);
-        log4(
-            &Vec::<u8>::with_capacity(0),
-            &topic.into(),
-            &Raw::from(0u32).to_bytes32().into(),
-            &Raw::from(&address).to_bytes32().into(),
-            &token_id.into(),
-        );
-    }
-
-    set_balance(&address, &Raw::from(tokens.len()).to_bytes32().into());
-}
+    // http
